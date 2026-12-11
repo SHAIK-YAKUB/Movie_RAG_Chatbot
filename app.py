@@ -760,6 +760,18 @@ def render_header() -> None:
     )
 
 
+def _get_secret_value(key: str) -> str:
+    """Safely read a non-placeholder string from st.secrets when available."""
+    try:
+        if key in st.secrets:
+            value = str(st.secrets[key]).strip()
+            if value and value != "your_groq_api_key_here":
+                return value
+    except Exception:
+        pass
+    return ""
+
+
 def render_sidebar(stats: dict[str, int]) -> tuple[str, str]:
     """Render the dark charcoal cinema-console sidebar with Groq & dataset controls."""
     with st.sidebar:
@@ -769,24 +781,33 @@ def render_sidebar(stats: dict[str, int]) -> tuple[str, str]:
         )
 
         st.markdown('<div class="sidebar-section-label">Groq API Configuration</div>', unsafe_allow_html=True)
+        secret_key = _get_secret_value("GROQ_API_KEY")
+        secret_model = _get_secret_value("GROQ_MODEL")
+
         st.markdown(
             '<div class="groq-console-box">'
-            "Connect your Groq API key via <code>.env</code> or enter it below for this session. "
-            "Keys remain masked and are never saved to disk."
+            "Reads <code>GROQ_API_KEY</code> from Streamlit Secrets or <code>.env</code> when available, "
+            "or enter a key below for this session. Keys remain masked and are never displayed."
             "</div>",
             unsafe_allow_html=True,
         )
-        env_key = os.getenv("GROQ_API_KEY", "").strip()
-        default_input_key = "" if env_key in ("", "your_groq_api_key_here") else env_key
-        api_key_input = st.text_input(
+
+        if secret_key:
+            st.caption("🔐 Groq API key detected in Streamlit Secrets (optional session override below).")
+
+        manual_api_key = st.text_input(
             "Groq API Key",
-            value=default_input_key,
+            value="",
             type="password",
-            help="Reads GROQ_API_KEY from .env by default, or enter one here for this session.",
+            placeholder="Enter session Groq API key..." if not secret_key else "Optional session override...",
+            help="Uses st.secrets['GROQ_API_KEY'] or .env when available; otherwise enter your key here.",
         )
+        effective_api_key = manual_api_key.strip() or secret_key
+
+        default_model = secret_model or os.getenv("GROQ_MODEL", "").strip() or DEFAULT_GROQ_MODEL
         model_name = st.text_input(
             "Groq Model",
-            value=os.getenv("GROQ_MODEL", "").strip() or DEFAULT_GROQ_MODEL,
+            value=default_model,
         )
 
         duplicates_removed = (
@@ -847,7 +868,7 @@ def render_sidebar(stats: dict[str, int]) -> tuple[str, str]:
             st.session_state.messages = []
             st.rerun()
 
-    return api_key_input, model_name
+    return effective_api_key, model_name
 
 
 def _parse_document_fields(doc_text: str) -> dict[str, str]:
