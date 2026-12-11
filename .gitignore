@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+.streamlit/secrets.toml
+
+# Local FAISS / cache artifacts (if generated)
+*.index
+*.faiss
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
