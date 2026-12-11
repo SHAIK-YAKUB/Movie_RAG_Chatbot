@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,7 @@ from rag_pipeline import (
     DEFAULT_GROQ_MODEL,
     DEFAULT_MIN_SIMILARITY,
     DEFAULT_TOP_K,
+    NOT_FOUND_MESSAGE,
     MovieRAGPipeline,
     create_groq_client,
 )
@@ -38,421 +40,742 @@ def load_rag_resources():
     return cleaned_df, vector_store, stats
 
 
-def inject_cinematic_styles() -> None:
-    """Inject a dark navy, black, and purple cinematic theme into Streamlit."""
+def inject_theatre_styles() -> None:
+    """Inject a deep black, charcoal, cinema-red, and warm-gold theatre theme."""
     st.markdown(
         """
-        <style>
-        @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&display=swap');
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap');
 
-        :root {
-            --bg-void: #060811;
-            --bg-navy: #0B1021;
-            --bg-card: rgba(15, 21, 43, 0.84);
-            --bg-card-hover: rgba(24, 31, 61, 0.94);
-            --purple-primary: #8B5CF6;
-            --purple-bright: #A78BFA;
-            --purple-deep: #4C1D95;
-            --border-subtle: rgba(139, 92, 246, 0.22);
-            --border-strong: rgba(167, 139, 250, 0.45);
-            --text-main: #F3F4F8;
-            --text-muted: #A5B0CC;
-        }
+:root {
+    --bg-black: #08090D;
+    --bg-charcoal: #15151C;
+    --bg-charcoal-soft: #1B1B24;
+    --cinema-red: #C8102E;
+    --cinema-red-dark: #8F0A20;
+    --warm-gold: #D4AF37;
+    --warm-gold-soft: #EBD27B;
+    --text-ivory: #F5F0E8;
+    --text-grey: #A5A5AE;
+    --border-gold: rgba(212, 175, 55, 0.28);
+    --border-red: rgba(200, 16, 46, 0.38);
+}
 
-        /* Main canvas background with subtle top theatrical spotlight */
-        .stApp {
-            background:
-                radial-gradient(ellipse 80% 45% at 50% -10%, rgba(124, 58, 237, 0.22), transparent 65%),
-                radial-gradient(circle at 85% 20%, rgba(59, 130, 246, 0.08), transparent 45%),
-                linear-gradient(180deg, #070913 0%, #0A0E1D 55%, #060811 100%);
-            color: var(--text-main);
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-        }
+/* Deep cinematic black background with subtle red & golden spotlights */
+.stApp {
+    background:
+        radial-gradient(ellipse 75% 42% at 50% -8%, rgba(212, 175, 55, 0.14), transparent 62%),
+        radial-gradient(circle at 12% 18%, rgba(200, 16, 46, 0.16), transparent 46%),
+        radial-gradient(circle at 88% 24%, rgba(200, 16, 46, 0.10), transparent 48%),
+        linear-gradient(180deg, #08090D 0%, #0D0D12 55%, #08090D 100%);
+    color: var(--text-ivory);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    overflow-x: hidden;
+}
 
-        /* Constrain main reading width for comfortable readability */
-        .main .block-container {
-            max-width: 980px;
-            padding-top: 1.75rem;
-            padding-bottom: 3rem;
-        }
+/* Ultra-subtle film-grain texture overlay */
+.stApp::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.028;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
 
-        /* Sidebar styling */
-        [data-testid="stSidebar"] {
-            background: linear-gradient(180deg, #090C18 0%, #0E1428 100%);
-            border-right: 1px solid var(--border-subtle);
-        }
+.main {
+    overflow-x: hidden;
+}
 
-        [data-testid="stSidebar"] .block-container {
-            padding-top: 1.5rem;
-        }
+.main .block-container {
+    max-width: 980px;
+    padding-top: 1.5rem;
+    padding-bottom: 3rem;
+}
 
-        /* Hero cinematic header */
-        .cinema-hero {
-            position: relative;
-            padding: 1.6rem 1.8rem;
-            border-radius: 18px;
-            background: linear-gradient(135deg, rgba(17, 24, 48, 0.92) 0%, rgba(36, 20, 68, 0.72) 100%);
-            border: 1px solid var(--border-strong);
-            box-shadow:
-                0 16px 40px rgba(3, 5, 14, 0.65),
-                inset 0 1px 0 rgba(255, 255, 255, 0.06);
-            margin-bottom: 1.25rem;
-            overflow: hidden;
-        }
+/* Sidebar cinema-console appearance */
+[data-testid="stSidebar"] {
+    background: linear-gradient(180deg, #111117 0%, #15151C 60%, #0C0C11 100%);
+    border-right: 1px solid rgba(212, 175, 55, 0.22);
+}
 
-        .cinema-badge {
-            display: inline-flex;
-            align-items: center;
-            gap: 0.45rem;
-            padding: 0.28rem 0.75rem;
-            border-radius: 999px;
-            font-size: 0.72rem;
-            font-weight: 600;
-            letter-spacing: 0.08em;
-            text-transform: uppercase;
-            color: #DDD6FE;
-            background: rgba(139, 92, 246, 0.18);
-            border: 1px solid rgba(167, 139, 250, 0.35);
-            margin-bottom: 0.75rem;
-        }
+[data-testid="stSidebar"] .block-container {
+    padding-top: 1.25rem;
+}
 
-        .cinema-title {
-            font-family: 'Cinzel', Georgia, serif;
-            font-size: clamp(1.65rem, 3vw, 2.35rem);
-            font-weight: 700;
-            line-height: 1.18;
-            margin: 0 0 0.5rem 0;
-            letter-spacing: 0.02em;
-            color: #FFFFFF;
-        }
+.console-header {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.65rem 0.85rem;
+    border-radius: 10px;
+    background: linear-gradient(135deg, rgba(200, 16, 46, 0.2), rgba(21, 21, 28, 0.95));
+    border: 1px solid rgba(212, 175, 55, 0.34);
+    margin-bottom: 0.9rem;
+}
 
-        .cinema-title-text {
-            background: linear-gradient(90deg, #FFFFFF 0%, #DDD6FE 55%, #A78BFA 100%);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
+.console-title {
+    font-family: 'Cinzel', Georgia, serif;
+    font-size: 0.84rem;
+    font-weight: 700;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    color: var(--warm-gold-soft);
+}
 
-        .cinema-subtitle {
-            margin: 0;
-            font-size: 0.94rem;
-            line-height: 1.55;
-            color: var(--text-muted);
-            max-width: 760px;
-        }
+.sidebar-section-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    color: var(--warm-gold);
+    margin: 0.95rem 0 0.5rem 0;
+}
 
-        /* Sidebar cards */
-        .sidebar-section-label {
-            font-size: 0.72rem;
-            font-weight: 700;
-            letter-spacing: 0.1em;
-            text-transform: uppercase;
-            color: var(--purple-bright);
-            margin: 0.9rem 0 0.55rem 0;
-        }
+.groq-console-box {
+    background: rgba(8, 9, 13, 0.65);
+    border: 1px solid rgba(212, 175, 55, 0.26);
+    border-left: 3px solid var(--cinema-red);
+    border-radius: 10px;
+    padding: 0.55rem 0.75rem;
+    margin-bottom: 0.65rem;
+    font-size: 0.78rem;
+    color: var(--text-grey);
+    line-height: 1.45;
+}
 
-        .stat-grid {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 0.55rem;
-            margin-bottom: 0.5rem;
-        }
+/* Sidebar input borders */
+[data-testid="stSidebar"] [data-baseweb="input"] > div {
+    background-color: #0B0C11;
+    border: 1px solid rgba(212, 175, 55, 0.25);
+    border-radius: 10px;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
 
-        .stat-card {
-            background: rgba(17, 23, 46, 0.9);
-            border: 1px solid var(--border-subtle);
-            border-radius: 12px;
-            padding: 0.65rem 0.75rem;
-        }
+[data-testid="stSidebar"] [data-baseweb="input"] > div:focus-within {
+    border-color: var(--warm-gold);
+    box-shadow: 0 0 0 1px rgba(212, 175, 55, 0.35);
+}
 
-        .stat-value {
-            font-size: 1.2rem;
-            font-weight: 700;
-            color: #F5F3FF;
-            line-height: 1.2;
-        }
+[data-testid="stSidebar"] label p {
+    color: var(--text-ivory);
+    font-size: 0.82rem;
+    font-weight: 600;
+}
 
-        .stat-label {
-            font-size: 0.72rem;
-            color: var(--text-muted);
-            margin-top: 0.18rem;
-        }
+/* Compact premium dataset stats cards */
+.stat-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem;
+    margin-bottom: 0.55rem;
+}
 
-        .rag-pill-list {
-            display: flex;
-            flex-direction: column;
-            gap: 0.42rem;
-            margin-bottom: 0.85rem;
-        }
+.stat-card {
+    background: linear-gradient(160deg, #191922 0%, #111117 100%);
+    border: 1px solid rgba(212, 175, 55, 0.22);
+    border-radius: 11px;
+    padding: 0.65rem 0.75rem;
+    transition: border-color 0.18s ease;
+}
 
-        .rag-pill-row {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 0.45rem 0.7rem;
-            border-radius: 10px;
-            background: rgba(15, 21, 43, 0.8);
-            border: 1px solid rgba(139, 92, 246, 0.16);
-            font-size: 0.8rem;
-        }
+.stat-card:hover {
+    border-color: rgba(212, 175, 55, 0.45);
+}
 
-        .rag-pill-key {
-            color: var(--text-muted);
-        }
+.stat-value-gold {
+    font-size: 1.24rem;
+    font-weight: 700;
+    color: var(--warm-gold-soft);
+    line-height: 1.15;
+}
 
-        .rag-pill-val {
-            color: #E9D5FF;
-            font-weight: 600;
-            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-            font-size: 0.76rem;
-        }
+.stat-value-red {
+    font-size: 1.24rem;
+    font-weight: 700;
+    color: #F87171;
+    line-height: 1.15;
+}
 
-        /* Sample prompt section label */
-        .quick-prompts-label {
-            font-size: 0.75rem;
-            font-weight: 700;
-            letter-spacing: 0.09em;
-            text-transform: uppercase;
-            color: var(--purple-bright);
-            margin: 0.6rem 0 0.45rem 0;
-        }
+.stat-value-ivory {
+    font-size: 1.24rem;
+    font-weight: 700;
+    color: var(--text-ivory);
+    line-height: 1.15;
+}
 
-        /* Styled sample question & sidebar buttons */
-        .stButton > button {
-            background: linear-gradient(145deg, rgba(18, 25, 52, 0.92), rgba(43, 25, 82, 0.65));
-            color: #EEF2FF;
-            border: 1px solid rgba(139, 92, 246, 0.34);
-            border-radius: 12px;
-            padding: 0.7rem 0.9rem;
-            min-height: 3.6rem;
-            font-size: 0.85rem;
-            font-weight: 500;
-            line-height: 1.35;
-            text-align: left;
-            white-space: normal;
-            height: auto;
-            transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
-        }
+.stat-label {
+    font-size: 0.71rem;
+    color: var(--text-grey);
+    margin-top: 0.2rem;
+}
 
-        .stButton > button:hover {
-            background: linear-gradient(145deg, rgba(29, 38, 78, 0.98), rgba(91, 33, 182, 0.78));
-            border-color: #A78BFA;
-            color: #FFFFFF;
-            box-shadow: 0 6px 20px rgba(139, 92, 246, 0.25);
-            transform: translateY(-1px);
-        }
+.rag-pill-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.42rem;
+    margin-bottom: 0.9rem;
+}
 
-        .stButton > button:active {
-            transform: translateY(0);
-        }
+.rag-pill-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.44rem 0.7rem;
+    border-radius: 9px;
+    background: rgba(8, 9, 13, 0.65);
+    border: 1px solid rgba(212, 175, 55, 0.18);
+    font-size: 0.79rem;
+}
 
-        /* Modern chat bubbles */
-        [data-testid="stChatMessage"] {
-            background: var(--bg-card);
-            border: 1px solid var(--border-subtle);
-            border-radius: 16px;
-            padding: 1rem 1.15rem;
-            margin-bottom: 0.85rem;
-            box-shadow: 0 8px 24px rgba(2, 4, 12, 0.45);
-            backdrop-filter: blur(8px);
-        }
+.rag-pill-key {
+    color: var(--text-grey);
+}
 
-        [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {
-            background: linear-gradient(135deg, rgba(76, 29, 149, 0.38) 0%, rgba(23, 30, 62, 0.9) 100%);
-            border: 1px solid rgba(167, 139, 250, 0.42);
-        }
+.rag-pill-val {
+    color: var(--warm-gold-soft);
+    font-weight: 600;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.75rem;
+}
 
-        [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarAssistant"]) {
-            background: linear-gradient(180deg, rgba(13, 19, 39, 0.94) 0%, rgba(9, 13, 28, 0.96) 100%);
-            border: 1px solid rgba(139, 92, 246, 0.24);
-        }
+/* Marquee Hero Header */
+.cinema-marquee-frame {
+    position: relative;
+    padding: 1.65rem 1.85rem 1.5rem 1.85rem;
+    border-radius: 16px;
+    background:
+        radial-gradient(ellipse 70% 80% at 50% 0%, rgba(212, 175, 55, 0.12), transparent 65%),
+        radial-gradient(circle at 90% 90%, rgba(200, 16, 46, 0.18), transparent 55%),
+        linear-gradient(145deg, #16161F 0%, #0D0E14 60%, #190D12 100%);
+    border: 1.5px solid rgba(212, 175, 55, 0.46);
+    box-shadow:
+        0 18px 44px rgba(0, 0, 0, 0.72),
+        0 0 36px rgba(212, 175, 55, 0.08),
+        inset 0 0 0 4px rgba(8, 9, 13, 0.65),
+        inset 0 0 0 5px rgba(200, 16, 46, 0.28);
+    margin-bottom: 1.25rem;
+}
 
-        [data-testid="stChatMessage"] p {
-            color: var(--text-main);
-            line-height: 1.62;
-            font-size: 0.95rem;
-        }
+.marquee-bulbs {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.4rem;
+    margin-bottom: 0.85rem;
+    opacity: 0.9;
+}
 
-        /* Expanders */
-        [data-testid="stExpander"] {
-            background: rgba(10, 15, 32, 0.86);
-            border: 1px solid rgba(139, 92, 246, 0.24);
-            border-radius: 14px;
-            overflow: hidden;
-            margin-top: 0.45rem;
-        }
+.marquee-bulb {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--warm-gold-soft);
+    box-shadow: 0 0 8px rgba(212, 175, 55, 0.85);
+}
 
-        [data-testid="stExpander"] summary {
-            font-weight: 600;
-            color: #E2E8F0;
-        }
+.marquee-bulb.red {
+    background: #F43F5E;
+    box-shadow: 0 0 8px rgba(200, 16, 46, 0.85);
+}
 
-        /* Retrieved movie cards */
-        .retrieved-card {
-            background: linear-gradient(160deg, rgba(15, 22, 45, 0.96) 0%, rgba(24, 18, 48, 0.92) 100%);
-            border: 1px solid rgba(139, 92, 246, 0.28);
-            border-radius: 13px;
-            padding: 0.95rem 1.05rem;
-            margin-bottom: 0.7rem;
-            box-shadow: 0 6px 18px rgba(2, 4, 12, 0.4);
-        }
+.marquee-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.25rem 0.78rem;
+    border-radius: 999px;
+    font-size: 0.71rem;
+    font-weight: 700;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    color: var(--warm-gold-soft);
+    background: rgba(200, 16, 46, 0.2);
+    border: 1px solid rgba(212, 175, 55, 0.4);
+    margin-bottom: 0.7rem;
+}
 
-        .retrieved-card:last-child {
-            margin-bottom: 0;
-        }
+.cinema-title {
+    font-family: 'Cinzel', Georgia, serif;
+    font-size: clamp(1.55rem, 3.1vw, 2.3rem);
+    font-weight: 800;
+    line-height: 1.18;
+    margin: 0 0 0.4rem 0;
+    letter-spacing: 0.05em;
+    color: var(--text-ivory);
+    text-shadow: 0 2px 24px rgba(212, 175, 55, 0.25);
+}
 
-        .retrieved-header {
-            display: flex;
-            flex-wrap: wrap;
-            justify-content: space-between;
-            align-items: center;
-            gap: 0.5rem;
-            margin-bottom: 0.45rem;
-        }
+.cinema-title-text {
+    background: linear-gradient(90deg, #F5F0E8 0%, #EBD27B 50%, #D4AF37 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
 
-        .retrieved-title-group {
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-            flex-wrap: wrap;
-        }
+.cinema-subtitle {
+    font-family: 'Cinzel', Georgia, serif;
+    margin: 0 0 0.6rem 0;
+    font-size: 1.03rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: #F3D584;
+}
 
-        .rank-badge {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            padding: 0.16rem 0.52rem;
-            border-radius: 999px;
-            font-size: 0.74rem;
-            font-weight: 700;
-            color: #F5F3FF;
-            background: linear-gradient(135deg, #7C3AED, #5B21B6);
-        }
+.cinema-description {
+    margin: 0;
+    font-size: 0.9rem;
+    line-height: 1.55;
+    color: var(--text-grey);
+    max-width: 760px;
+}
 
-        .movie-heading {
-            font-size: 1rem;
-            font-weight: 700;
-            color: #FFFFFF;
-        }
+.marquee-rule {
+    height: 1px;
+    margin-top: 0.95rem;
+    background: linear-gradient(90deg, transparent 0%, rgba(212, 175, 55, 0.55) 25%, rgba(200, 16, 46, 0.65) 50%, rgba(212, 175, 55, 0.55) 75%, transparent 100%);
+}
 
-        .movie-year {
-            font-size: 0.86rem;
-            font-weight: 500;
-            color: var(--text-muted);
-        }
+/* Sample question & sidebar buttons */
+.quick-prompts-label {
+    font-size: 0.74rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--warm-gold);
+    margin: 0.65rem 0 0.45rem 0;
+}
 
-        .score-badge {
-            padding: 0.2rem 0.62rem;
-            border-radius: 999px;
-            font-size: 0.76rem;
-            font-weight: 600;
-            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-            background: rgba(139, 92, 246, 0.18);
-            border: 1px solid rgba(167, 139, 250, 0.4);
-            color: #DDD6FE;
-        }
+.stButton > button {
+    background: linear-gradient(155deg, #171720 0%, #111117 100%);
+    color: var(--text-ivory);
+    border: 1px solid rgba(212, 175, 55, 0.28);
+    border-radius: 12px;
+    padding: 0.75rem 0.95rem;
+    min-height: 3.7rem;
+    height: auto;
+    font-size: 0.85rem;
+    font-weight: 500;
+    line-height: 1.4;
+    text-align: left;
+    white-space: normal;
+    word-break: break-word;
+    transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+}
 
-        .score-bar-track {
-            width: 100%;
-            height: 4px;
-            border-radius: 999px;
-            background: rgba(148, 163, 184, 0.16);
-            margin-bottom: 0.55rem;
-            overflow: hidden;
-        }
+.stButton > button:hover {
+    background: linear-gradient(145deg, rgba(200, 16, 46, 0.28) 0%, #1B141A 100%);
+    border-color: var(--cinema-red);
+    color: #FFFFFF;
+    box-shadow: 0 8px 24px rgba(200, 16, 46, 0.28);
+    transform: translateY(-1px);
+}
 
-        .score-bar-fill {
-            height: 100%;
-            border-radius: 999px;
-            background: linear-gradient(90deg, #7C3AED 0%, #A78BFA 100%);
-        }
+.stButton > button:active {
+    transform: translateY(0);
+}
 
-        .retrieved-meta {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 0.4rem;
-            margin-bottom: 0.55rem;
-        }
+.stButton > button p {
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    line-height: 1.4 !important;
+}
 
-        .meta-chip {
-            font-size: 0.75rem;
-            color: #CBD5E1;
-            background: rgba(30, 41, 59, 0.7);
-            border: 1px solid rgba(148, 163, 184, 0.2);
-            border-radius: 8px;
-            padding: 0.18rem 0.55rem;
-        }
+/* Harmonize info alert inside dataset preview with theatre palette */
+[data-testid="stAlert"] {
+    background: rgba(21, 21, 28, 0.9) !important;
+    border: 1px solid rgba(212, 175, 55, 0.34) !important;
+    color: var(--text-ivory) !important;
+    border-radius: 10px !important;
+}
 
-        .retrieved-body {
-            font-size: 0.82rem;
-            line-height: 1.55;
-            color: #CBD5E1;
-            white-space: pre-wrap;
-            background: rgba(6, 9, 20, 0.6);
-            border: 1px solid rgba(148, 163, 184, 0.12);
-            border-radius: 9px;
-            padding: 0.65rem 0.8rem;
-            margin: 0;
-        }
+/* Chat bubbles */
+[data-testid="stChatMessage"] {
+    background: var(--bg-charcoal);
+    border: 1px solid var(--border-gold);
+    border-radius: 15px;
+    padding: 1rem 1.2rem;
+    margin-bottom: 0.9rem;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.48);
+    transition: border-color 0.18s ease;
+}
 
-        /* Empty-state welcome panel */
-        .empty-chat-hint {
-            text-align: center;
-            padding: 1.35rem 1.2rem;
-            margin: 0.75rem 0 1rem 0;
-            border-radius: 14px;
-            background: rgba(13, 18, 37, 0.62);
-            border: 1px dashed rgba(139, 92, 246, 0.32);
-            color: var(--text-muted);
-            font-size: 0.9rem;
-        }
+[data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {
+    background: linear-gradient(135deg, rgba(200, 16, 46, 0.17) 0%, #16151D 100%);
+    border: 1px solid rgba(200, 16, 46, 0.42);
+    border-left: 3px solid var(--cinema-red);
+}
 
-        /* Chat input styling */
-        [data-testid="stChatInput"] textarea {
-            color: var(--text-main);
-        }
+[data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarAssistant"]) {
+    background: linear-gradient(180deg, #171720 0%, #121218 100%);
+    border: 1px solid rgba(212, 175, 55, 0.28);
+    border-left: 3px solid var(--warm-gold);
+}
 
-        /* Mobile / narrow screen adjustments */
-        @media (max-width: 768px) {
-            .main .block-container {
-                padding-top: 1rem;
-                padding-left: 0.9rem;
-                padding-right: 0.9rem;
-            }
-            .cinema-hero {
-                padding: 1.2rem 1.15rem;
-            }
-            .stButton > button {
-                min-height: 2.9rem;
-            }
-        }
-        </style>
+[data-testid="stChatMessage"] p,
+[data-testid="stChatMessage"] li {
+    color: var(--text-ivory);
+    line-height: 1.65;
+    font-size: 0.95rem;
+}
+
+/* Expanders */
+[data-testid="stExpander"] {
+    background: #121219;
+    border: 1px solid rgba(212, 175, 55, 0.26);
+    border-radius: 13px;
+    overflow: hidden;
+    margin-top: 0.55rem;
+}
+
+[data-testid="stExpander"] summary {
+    font-weight: 600;
+    color: var(--warm-gold-soft);
+}
+
+/* AI Answer Card */
+.ai-answer-card {
+    background: #15151C;
+    border: 1px solid rgba(200, 16, 46, 0.48);
+    border-left: 4px solid #C8102E;
+    border-radius: 14px;
+    padding: 1.05rem 1.25rem;
+    margin-bottom: 1.05rem;
+    box-shadow:
+        0 12px 28px rgba(0, 0, 0, 0.5),
+        0 0 24px rgba(200, 16, 46, 0.08);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.ai-answer-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    padding-bottom: 0.6rem;
+    margin-bottom: 0.75rem;
+    border-bottom: 1px solid rgba(212, 175, 55, 0.22);
+}
+
+.ai-answer-title {
+    font-family: 'Cinzel', Georgia, serif;
+    font-size: 0.9rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    color: var(--warm-gold-soft);
+}
+
+.ai-answer-status {
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 0.18rem 0.6rem;
+    border-radius: 999px;
+    background: rgba(200, 16, 46, 0.18);
+    border: 1px solid rgba(200, 16, 46, 0.45);
+    color: #FDE8EC;
+}
+
+.ai-answer-body {
+    color: var(--text-ivory);
+    font-size: 0.98rem;
+    line-height: 1.7;
+}
+
+.ai-answer-paragraph {
+    margin: 0 0 0.65rem 0;
+    color: var(--text-ivory);
+}
+
+.ai-answer-paragraph:last-child {
+    margin-bottom: 0;
+}
+
+.ai-gold-highlight {
+    color: #F3D584;
+    font-weight: 600;
+    background: rgba(212, 175, 55, 0.1);
+    border-bottom: 1px solid rgba(212, 175, 55, 0.35);
+    padding: 0.02rem 0.26rem;
+    border-radius: 4px;
+}
+
+.ai-fallback-text {
+    color: #E8DFD1;
+    font-style: italic;
+}
+
+/* Retrieved Movie Cards Section */
+.retrieved-section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 1rem 0 0.65rem 0;
+    padding-top: 0.75rem;
+    border-top: 1px solid rgba(212, 175, 55, 0.18);
+}
+
+.retrieved-section-title {
+    font-family: 'Cinzel', Georgia, serif;
+    font-size: 0.82rem;
+    font-weight: 700;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    color: var(--warm-gold);
+}
+
+.retrieved-section-count {
+    font-size: 0.74rem;
+    color: var(--text-grey);
+}
+
+/* Retrieved Movie Cards */
+.retrieved-card {
+    background: #15151C;
+    border: 1px solid rgba(212, 175, 55, 0.38);
+    border-radius: 14px;
+    padding: 1.05rem 1.15rem;
+    margin-top: 0.35rem;
+    margin-bottom: 0.45rem;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.48);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.retrieved-card:hover {
+    border-color: rgba(200, 16, 46, 0.65);
+    box-shadow:
+        0 12px 30px rgba(0, 0, 0, 0.56),
+        0 0 22px rgba(200, 16, 46, 0.24);
+    transform: translateY(-1px);
+}
+
+.retrieved-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.6rem;
+    margin-bottom: 0.55rem;
+}
+
+.retrieved-title-group {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+}
+
+.rank-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.22rem 0.64rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: #FFFDF8;
+    background: linear-gradient(135deg, #C8102E 0%, #83091D 100%);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 3px 10px rgba(200, 16, 46, 0.38);
+}
+
+.movie-heading {
+    font-family: 'Cinzel', Georgia, serif;
+    font-size: 1.08rem;
+    font-weight: 700;
+    color: var(--warm-gold-soft);
+    letter-spacing: 0.02em;
+}
+
+.movie-year {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--text-ivory);
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(212, 175, 55, 0.25);
+    border-radius: 999px;
+    padding: 0.12rem 0.52rem;
+}
+
+.score-badge {
+    padding: 0.24rem 0.72rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    background: rgba(212, 175, 55, 0.16);
+    border: 1px solid rgba(212, 175, 55, 0.58);
+    color: var(--warm-gold-soft);
+}
+
+.score-bar-track {
+    width: 100%;
+    height: 5px;
+    border-radius: 999px;
+    background: rgba(165, 165, 174, 0.16);
+    margin-bottom: 0.7rem;
+    overflow: hidden;
+}
+
+.score-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #C8102E 0%, #D4AF37 100%);
+}
+
+.retrieved-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin-bottom: 0.65rem;
+}
+
+.meta-chip {
+    font-size: 0.77rem;
+    color: var(--text-ivory);
+    background: rgba(8, 9, 13, 0.75);
+    border: 1px solid rgba(212, 175, 55, 0.24);
+    border-radius: 8px;
+    padding: 0.22rem 0.6rem;
+}
+
+.meta-chip strong {
+    color: var(--warm-gold);
+    font-weight: 600;
+}
+
+.retrieved-plot {
+    background: rgba(8, 9, 13, 0.62);
+    border: 1px solid rgba(165, 165, 174, 0.14);
+    border-radius: 10px;
+    padding: 0.72rem 0.9rem;
+    font-size: 0.87rem;
+    line-height: 1.62;
+    color: var(--text-ivory);
+}
+
+.retrieved-plot-label {
+    color: var(--warm-gold);
+    font-weight: 700;
+    font-size: 0.75rem;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    margin-bottom: 0.25rem;
+}
+
+/* Welcome box when chat is empty */
+.empty-chat-hint {
+    text-align: center;
+    padding: 1.4rem 1.25rem;
+    margin: 0.75rem 0 1rem 0;
+    border-radius: 14px;
+    background: rgba(21, 21, 28, 0.72);
+    border: 1px dashed rgba(212, 175, 55, 0.34);
+    color: var(--text-grey);
+    font-size: 0.92rem;
+    line-height: 1.5;
+}
+
+/* Cinema-inspired question input bar */
+[data-testid="stChatInput"] > div {
+    background-color: #15151C !important;
+    border: 1px solid rgba(212, 175, 55, 0.38) !important;
+    border-radius: 14px !important;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55) !important;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+[data-testid="stChatInput"] > div:focus-within {
+    border-color: var(--cinema-red) !important;
+    box-shadow: 0 0 0 1px rgba(200, 16, 46, 0.45), 0 12px 30px rgba(0, 0, 0, 0.6) !important;
+}
+
+[data-testid="stChatInput"] textarea {
+    color: var(--text-ivory) !important;
+}
+
+[data-testid="stChatInput"] textarea::placeholder {
+    color: var(--text-grey) !important;
+}
+
+[data-testid="stChatInput"] button {
+    background-color: var(--cinema-red) !important;
+    color: #FFFDF8 !important;
+    border-radius: 10px !important;
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+    .main .block-container {
+        padding-top: 0.9rem;
+        padding-left: 0.85rem;
+        padding-right: 0.85rem;
+    }
+    .cinema-marquee-frame {
+        padding: 1.2rem 1.1rem;
+    }
+    .marquee-bulbs {
+        gap: 0.25rem;
+    }
+    .marquee-bulb {
+        width: 5px;
+        height: 5px;
+    }
+    .stButton > button {
+        min-height: 3rem;
+    }
+}
+</style>
         """,
         unsafe_allow_html=True,
     )
 
 
 def render_header() -> None:
-    """Render the cinematic hero banner."""
+    """Render the cinematic movie-theatre marquee hero banner."""
+    bulbs_html = "".join(
+        '<span class="marquee-bulb red"></span>' if idx % 2 else '<span class="marquee-bulb"></span>'
+        for idx in range(18)
+    )
     st.markdown(
-        """
-        <div class="cinema-hero">
-            <div class="cinema-badge">🎞️ Curated Sample Archive · FAISS Top-3 RAG · Groq</div>
-            <h1 class="cinema-title">🎬 <span class="cinema-title-text">Movie Knowledge RAG Chatbot</span></h1>
-            <p class="cinema-subtitle">
-                Ask factual or descriptive questions about films in the local sample dataset
-                (<code>movie_dataset.csv</code>). Every response is grounded strictly in the top 3
-                records retrieved via <code>all-MiniLM-L6-v2</code> and FAISS.
-            </p>
-        </div>
+        f"""
+<div class="cinema-marquee-frame">
+    <div class="marquee-bulbs" aria-hidden="true">{bulbs_html}</div>
+    <div class="marquee-eyebrow">🎟️ Now Showing · Curated Movie Archive · Top-3 FAISS RAG</div>
+    <h1 class="cinema-title">🎬 <span class="cinema-title-text">MOVIE KNOWLEDGE RAG CHATBOT</span></h1>
+    <p class="cinema-subtitle">Your Personal AI-Powered Cinema Guide</p>
+    <p class="cinema-description">
+        Ask factual or descriptive questions about films in the curated sample dataset
+        (<code>movie_dataset.csv</code>). Every answer is grounded strictly in the top 3
+        records retrieved via <code>all-MiniLM-L6-v2</code> and FAISS.
+    </p>
+    <div class="marquee-rule"></div>
+</div>
         """,
         unsafe_allow_html=True,
     )
 
 
 def render_sidebar(stats: dict[str, int]) -> tuple[str, str]:
-    """Render Groq configuration, dataset stats, RAG settings, and chat reset."""
+    """Render the dark charcoal cinema-console sidebar with Groq & dataset controls."""
     with st.sidebar:
-        st.markdown('<div class="sidebar-section-label">Groq Configuration</div>', unsafe_allow_html=True)
+        st.markdown(
+            '<div class="console-header"><span class="console-title">📽️ Projection Console</span></div>',
+            unsafe_allow_html=True,
+        )
+
+        st.markdown('<div class="sidebar-section-label">Groq API Configuration</div>', unsafe_allow_html=True)
+        st.markdown(
+            '<div class="groq-console-box">'
+            "Connect your Groq API key via <code>.env</code> or enter it below for this session. "
+            "Keys remain masked and are never saved to disk."
+            "</div>",
+            unsafe_allow_html=True,
+        )
         env_key = os.getenv("GROQ_API_KEY", "").strip()
         default_input_key = "" if env_key in ("", "your_groq_api_key_here") else env_key
         api_key_input = st.text_input(
@@ -470,52 +793,52 @@ def render_sidebar(stats: dict[str, int]) -> tuple[str, str]:
             stats["exact_duplicates_removed"] + stats["title_year_duplicates_removed"]
         )
 
-        st.markdown('<div class="sidebar-section-label">Sample Dataset Stats</div>', unsafe_allow_html=True)
+        st.markdown('<div class="sidebar-section-label">Dataset Statistics</div>', unsafe_allow_html=True)
         st.markdown(
             f"""
-            <div class="stat-grid">
-                <div class="stat-card">
-                    <div class="stat-value">{stats['clean_rows']}</div>
-                    <div class="stat-label">Clean Movies</div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-value">{stats['raw_rows']}</div>
-                    <div class="stat-label">Raw CSV Rows</div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-value">{duplicates_removed}</div>
-                    <div class="stat-label">Duplicates Removed</div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-value">{stats['missing_required_removed']} / {stats['missing_optional_filled']}</div>
-                    <div class="stat-label">Dropped / Filled</div>
-                </div>
-            </div>
+<div class="stat-grid">
+    <div class="stat-card">
+        <div class="stat-value-gold">{stats['clean_rows']}</div>
+        <div class="stat-label">Clean Movies</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value-ivory">{stats['raw_rows']}</div>
+        <div class="stat-label">Raw CSV Rows</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value-red">{duplicates_removed}</div>
+        <div class="stat-label">Duplicates Removed</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value-gold">{stats['missing_required_removed']} / {stats['missing_optional_filled']}</div>
+        <div class="stat-label">Dropped / Filled</div>
+    </div>
+</div>
             """,
             unsafe_allow_html=True,
         )
 
-        st.markdown('<div class="sidebar-section-label">RAG Engine</div>', unsafe_allow_html=True)
+        st.markdown('<div class="sidebar-section-label">Retrieval & Grounding</div>', unsafe_allow_html=True)
         st.markdown(
             f"""
-            <div class="rag-pill-list">
-                <div class="rag-pill-row">
-                    <span class="rag-pill-key">Embeddings</span>
-                    <span class="rag-pill-val">{html.escape(EMBEDDING_MODEL_NAME)}</span>
-                </div>
-                <div class="rag-pill-row">
-                    <span class="rag-pill-key">Vector Index</span>
-                    <span class="rag-pill-val">FAISS IndexFlatIP</span>
-                </div>
-                <div class="rag-pill-row">
-                    <span class="rag-pill-key">Top-K Records</span>
-                    <span class="rag-pill-val">{DEFAULT_TOP_K}</span>
-                </div>
-                <div class="rag-pill-row">
-                    <span class="rag-pill-key">Min Similarity</span>
-                    <span class="rag-pill-val">{DEFAULT_MIN_SIMILARITY:.2f}</span>
-                </div>
-            </div>
+<div class="rag-pill-list">
+    <div class="rag-pill-row">
+        <span class="rag-pill-key">Embeddings</span>
+        <span class="rag-pill-val">{html.escape(EMBEDDING_MODEL_NAME)}</span>
+    </div>
+    <div class="rag-pill-row">
+        <span class="rag-pill-key">Vector Index</span>
+        <span class="rag-pill-val">FAISS IndexFlatIP</span>
+    </div>
+    <div class="rag-pill-row">
+        <span class="rag-pill-key">Top-K Records</span>
+        <span class="rag-pill-val">{DEFAULT_TOP_K}</span>
+    </div>
+    <div class="rag-pill-row">
+        <span class="rag-pill-key">Min Similarity</span>
+        <span class="rag-pill-val">{DEFAULT_MIN_SIMILARITY:.2f}</span>
+    </div>
+</div>
             """,
             unsafe_allow_html=True,
         )
@@ -527,46 +850,165 @@ def render_sidebar(stats: dict[str, int]) -> tuple[str, str]:
     return api_key_input, model_name
 
 
+def _parse_document_fields(doc_text: str) -> dict[str, str]:
+    """Parse structured `Key: Value` lines from a formatted movie document."""
+    fields: dict[str, str] = {}
+    for raw_line in doc_text.splitlines():
+        line = raw_line.strip()
+        if ":" in line:
+            key, val = line.split(":", 1)
+            fields[key.strip()] = val.strip()
+    return fields
+
+
+def _collect_highlight_terms(retrieved_docs: list[dict[str, Any]]) -> list[str]:
+    """Collect escaped entity phrases (titles, directors, award terms) for subtle gold highlights."""
+    terms: set[str] = {
+        "Academy Awards",
+        "Academy Award",
+        "Academy Award nominations",
+        "Academy Award nomination",
+        "Special Achievement Academy Award",
+        "Filmfare Awards",
+        "Palme d'Or",
+        "Best Picture",
+        "Best Director",
+        "Best Actor",
+        "Best Actress",
+        "Best Supporting Actor",
+        "Best Original Screenplay",
+        "Best Adapted Screenplay",
+        "Best Animated Feature",
+        "Best Visual Effects",
+        "Best Cinematography",
+        "Best Original Score",
+        "Best Original Song",
+    }
+    for doc in retrieved_docs:
+        title = str(doc.get("title", "")).strip()
+        director = str(doc.get("director", "")).strip()
+        if len(title) >= 3:
+            terms.add(title)
+        if director:
+            for part in re.split(r"\s+and\s+|,", director):
+                cleaned = part.strip()
+                if len(cleaned) >= 4:
+                    terms.add(cleaned)
+
+    escaped_terms = [html.escape(t) for t in terms if t]
+    return sorted(escaped_terms, key=len, reverse=True)
+
+
+def _format_answer_html(answer_text: str, retrieved_docs: list[dict[str, Any]]) -> str:
+    """Escape AI answer text safely and apply subtle gold highlights to key entities."""
+    if answer_text.strip() == NOT_FOUND_MESSAGE:
+        return f'<p class="ai-answer-paragraph ai-fallback-text">{html.escape(NOT_FOUND_MESSAGE)}</p>'
+
+    escaped_text = html.escape(answer_text.strip())
+    terms = _collect_highlight_terms(retrieved_docs)
+    if terms:
+        pattern = re.compile(
+            r"(?<!\w)(" + "|".join(re.escape(t) for t in terms) + r")(?!\w)",
+            flags=re.IGNORECASE,
+        )
+        escaped_text = pattern.sub(
+            lambda m: f'<span class="ai-gold-highlight">{m.group(0)}</span>',
+            escaped_text,
+        )
+
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", escaped_text) if p.strip()]
+    if not paragraphs:
+        return ""
+    return "".join(
+        f'<p class="ai-answer-paragraph">{p.replace(chr(10), "<br>")}</p>'
+        for p in paragraphs
+    )
+
+
+def render_ai_answer_card(answer_text: str, retrieved_docs: list[dict[str, Any]]) -> None:
+    """Render the grounded AI response inside a premium burgundy/charcoal card."""
+    is_fallback = answer_text.strip() == NOT_FOUND_MESSAGE
+    status_label = "Dataset Fallback" if is_fallback else "Grounded in Context"
+    body_html = _format_answer_html(answer_text, retrieved_docs)
+
+    card_html = "".join(
+        [
+            '<div class="ai-answer-card">',
+            '<div class="ai-answer-header">',
+            '<span class="ai-answer-title">🎬 CINEMA AI RESPONSE</span>',
+            f'<span class="ai-answer-status">{html.escape(status_label)}</span>',
+            "</div>",
+            f'<div class="ai-answer-body">{body_html}</div>',
+            "</div>",
+        ]
+    )
+    st.markdown(card_html, unsafe_allow_html=True)
+
+
 def render_retrieved_cards(retrieved_docs: list[dict[str, Any]]) -> None:
-    """Display retrieved movie records as clean expandable cards with similarity scores."""
+    """Display Top-3 retrieved movie cards with expandable detailed record sections."""
     if not retrieved_docs:
         return
 
-    with st.expander("🎞️ Top 3 Retrieved Movie Records", expanded=False):
-        cards_html: list[str] = []
-        for doc in retrieved_docs:
-            score = float(doc.get("score", 0.0))
-            bar_pct = max(0, min(100, int(round(score * 100))))
-            rank = int(doc.get("rank", 0))
-            title = html.escape(str(doc.get("title", "Unknown")))
-            year = html.escape(str(doc.get("release_year", "")))
-            director = html.escape(str(doc.get("director", "Not specified")))
-            genre = html.escape(str(doc.get("genre", "Not specified")))
-            body_text = html.escape(str(doc.get("text", "")))
+    st.markdown(
+        "".join(
+            [
+                '<div class="retrieved-section-header">',
+                '<span class="retrieved-section-title">🎞️ Top-3 Retrieved Archive Records</span>',
+                f'<span class="retrieved-section-count">{len(retrieved_docs)} matches via FAISS</span>',
+                "</div>",
+            ]
+        ),
+        unsafe_allow_html=True,
+    )
 
-            cards_html.append(
-                f"""
-                <div class="retrieved-card">
-                    <div class="retrieved-header">
-                        <div class="retrieved-title-group">
-                            <span class="rank-badge">#{rank}</span>
-                            <span class="movie-heading">{title}</span>
-                            <span class="movie-year">({year})</span>
-                        </div>
-                        <span class="score-badge">Similarity {score:.3f}</span>
-                    </div>
-                    <div class="score-bar-track">
-                        <div class="score-bar-fill" style="width: {bar_pct}%;"></div>
-                    </div>
-                    <div class="retrieved-meta">
-                        <span class="meta-chip">🎬 {director}</span>
-                        <span class="meta-chip">🏷️ {genre}</span>
-                    </div>
-                    <pre class="retrieved-body">{body_text}</pre>
-                </div>
-                """
-            )
-        st.markdown("".join(cards_html), unsafe_allow_html=True)
+    for doc in retrieved_docs:
+        score = float(doc.get("score", 0.0))
+        bar_pct = max(0, min(100, int(round(score * 100))))
+        rank = int(doc.get("rank", 0))
+        title_raw = str(doc.get("title", "Unknown"))
+        title = html.escape(title_raw)
+        year = html.escape(str(doc.get("release_year", "")))
+        director = html.escape(str(doc.get("director", "Not specified")))
+        genre = html.escape(str(doc.get("genre", "Not specified")))
+        fields = _parse_document_fields(str(doc.get("text", "")))
+        plot_summary = html.escape(fields.get("Plot Summary", "No plot summary available."))
+
+        card_html = "".join(
+            [
+                '<div class="retrieved-card">',
+                '<div class="retrieved-header">',
+                '<div class="retrieved-title-group">',
+                f'<span class="rank-badge">TOP {rank:02d}</span>',
+                f'<span class="movie-heading">{title}</span>',
+                f'<span class="movie-year">{year}</span>',
+                "</div>",
+                f'<span class="score-badge">Similarity {score:.3f}</span>',
+                "</div>",
+                '<div class="score-bar-track">',
+                f'<div class="score-bar-fill" style="width: {bar_pct}%;"></div>',
+                "</div>",
+                '<div class="retrieved-meta">',
+                f'<span class="meta-chip"><strong>Director:</strong> {director}</span>',
+                f'<span class="meta-chip"><strong>Genre:</strong> {genre}</span>',
+                "</div>",
+                '<div class="retrieved-plot">',
+                '<div class="retrieved-plot-label">Plot Summary</div>',
+                f"{plot_summary}",
+                "</div>",
+                "</div>",
+            ]
+        )
+        st.markdown(card_html, unsafe_allow_html=True)
+
+        with st.expander(f"📄 Full Retrieved Details — TOP {rank:02d}: {title_raw}", expanded=False):
+            detail_keys = ("Cast", "Runtime", "Language", "Country", "Rating", "Awards")
+            for key in detail_keys:
+                val = fields.get(key)
+                if val:
+                    st.markdown(f"**{key}:** {val}")
+            st.caption("Raw indexed document:")
+            st.text(str(doc.get("text", "")))
 
 
 def main() -> None:
@@ -577,7 +1019,7 @@ def main() -> None:
         layout="wide",
     )
 
-    inject_cinematic_styles()
+    inject_theatre_styles()
     render_header()
 
     try:
@@ -599,7 +1041,7 @@ def main() -> None:
         st.session_state.messages = []
 
     st.markdown(
-        '<div class="quick-prompts-label">Try a Sample Question</div>',
+        '<div class="quick-prompts-label">Featured Box-Office Prompts</div>',
         unsafe_allow_html=True,
     )
     cols = st.columns(len(SAMPLE_QUESTIONS))
@@ -611,16 +1053,20 @@ def main() -> None:
     if not st.session_state.messages:
         st.markdown(
             '<div class="empty-chat-hint">'
-            "Select a sample prompt above or ask your own question below to search "
-            "the curated movie archive."
+            "Take your seat — choose a featured prompt above or ask any question below "
+            "about the movies in our archive."
             "</div>",
             unsafe_allow_html=True,
         )
 
     for msg in st.session_state.messages:
         with st.chat_message(msg["role"]):
-            st.markdown(msg["content"])
-            render_retrieved_cards(msg.get("retrieved_docs") or [])
+            if msg["role"] == "assistant":
+                retrieved = msg.get("retrieved_docs") or []
+                render_ai_answer_card(msg["content"], retrieved)
+                render_retrieved_cards(retrieved)
+            else:
+                st.markdown(msg["content"])
 
     user_input = st.chat_input("Ask a question about a movie in the sample dataset...")
     prompt = selected_prompt or user_input
@@ -646,7 +1092,7 @@ def main() -> None:
                 answer_text = result["answer"]
                 retrieved_docs = result["retrieved_docs"]
 
-                st.markdown(answer_text)
+                render_ai_answer_card(answer_text, retrieved_docs)
                 render_retrieved_cards(retrieved_docs)
 
                 st.session_state.messages.append(
